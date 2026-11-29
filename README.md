@@ -5,16 +5,46 @@ Password-protected menu installer for a fresh Windows 10/11 PC. Pick what to ins
 Uses **winget** (built into Windows 11; the script installs it if missing). Already-installed
 items are skipped, every run is logged, and a summary table is printed at the end.
 
-## Use it on a new PC
+## Run it (any Windows PC, one command in a terminal)
 
-1. Open the latest release (sign in to GitHub in the browser; the repo is private):
-   `https://github.com/NazmulGit/New-PC-Setup/releases/latest`
-2. Download `New-PC-Setup-vX.Y.Z.zip`, right-click > Extract All.
-3. Double-click **`setup.cmd`**. Enter the password.
-4. Pick from the menu. Accept the UAC prompts that some installers show.
-5. When it finishes, open a **new** terminal so `git`, `node`, `python`... are on PATH.
+The password is asked before anything is installed.
 
-From Git Bash / WSL: `./setup.sh` (same flags; it calls `setup.ps1`, via `winpty` in a Git Bash window).
+**bash** (Git Bash / WSL):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/setup.sh | bash
+```
+
+**PowerShell** (a fresh PC has no bash, so use this there):
+
+```powershell
+irm https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/install.ps1 | iex
+```
+
+**cmd**:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/install.ps1 | iex"
+```
+
+You can pass flags too:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/setup.sh | bash -s -- -Apps -DryRun
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/install.ps1))) -Only git,node,clipfox
+```
+
+The one-liners download `setup.ps1` + `password.hash` of the **latest release** to `%TEMP%\new-pc-setup-run`
+and run them. The installer engine is PowerShell + winget, which every Windows 10/11 PC has.
+
+**Offline / from the zip:** download `New-PC-Setup-vX.Y.Z.zip` from
+[Releases](https://github.com/NazmulGit/New-PC-Setup/releases/latest), extract it, then double-click `setup.cmd`
+(or run `./setup.sh` in Git Bash).
+
+When it finishes, open a **new** terminal so `git`, `node`, `python`... are on PATH.
 
 ## Menu
 
@@ -86,8 +116,9 @@ Requires Windows 10 1809+ or Windows 11 (Windows PowerShell 5.1 is enough).
 - Forgot it: delete `password.hash`; the next run asks you to create a new one.
 - For automation, the env var `NEWPC_SETUP_PASSWORD` is accepted instead of typing it.
 
-The password stops casual use of the script; it is not a security boundary for someone
-who already has the files (they can edit the script).
+**Limits (public repo):** the password stops casual use of the one-liner. It cannot stop someone who
+reads the public code: they can remove the check, and the script only installs public apps anyway.
+The hash is public too, so use a long password (the default is 4 groups of 4 random characters).
 
 ## Logs
 

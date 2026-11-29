@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.0 - 2026-11-29
+
+- The repo is now **public**, so any PC can use it. The password gate stays.
+- One-command terminal install:
+  - bash: `curl -fsSL https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/setup.sh | bash`
+  - PowerShell: `irm https://raw.githubusercontent.com/NazmulGit/New-PC-Setup/main/install.ps1 | iex`
+  - Both fetch the latest release and run it with the password prompt. Flags pass through.
+- `setup.sh` now works when piped from curl (it downloads the engine). It takes prompts from `/dev/tty`, uses winpty only in a plain mintty window, and refuses non-Windows systems.
+- New `install.ps1` bootstrap. It runs setup in a child PowerShell, so `exit` never closes your terminal.
+- Password rotated to a stronger one, because the hash is now public.
+
 ## v1.0.0 - 2026-11-29
 
 First release.
