@@ -37,7 +37,7 @@ $Script:HashFile = Join-Path $Script:Root 'password.hash'
 $Script:Iterations = 200000
 
 # ---------------------------------------------------------------- catalog
-# Key = short name for -Only. Kind = winget | github-zip. Url = manual download page.
+# Key = short name for -Only. Kind = winget | github-zip | github-installer. Url = manual download page.
 $Script:Catalog = @(
     # ---- PC Apps
     @{ Key='gdrive';      Group='Apps'; Name='Google Drive';              Kind='winget'; Id='Google.GoogleDrive';               Url='https://www.google.com/drive/download/' }
@@ -48,6 +48,7 @@ $Script:Catalog = @(
     @{ Key='ditto';       Group='Apps'; Name='Ditto Clipboard';           Kind='winget'; Id='Ditto.Ditto';                      Url='https://ditto-cp.sourceforge.io/' }
     @{ Key='lightshot';   Group='Apps'; Name='Lightshot';                 Kind='winget'; Id='Skillbrains.Lightshot';            Url='https://app.prntscr.com/en/download.html' }
     @{ Key='minitraymon'; Group='Apps'; Name='MiniTrayMon';               Kind='github-zip'; Repo='NazmulGit/MiniTrayMon'; Exe='MiniTrayMon.exe'; Url='https://github.com/NazmulGit/MiniTrayMon/releases/latest' }
+    @{ Key='clipfox';     Group='Apps'; Name='ClipFox (clipboard+shots)'; Kind='github-installer'; Repo='NazmulGit/ClipFox'; Asset='-win-{arch}-setup.exe'; Sums='SHA256SUMS-windows.txt'; Dir='ClipFox'; Exe='ClipFox.exe'; UninstallKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B3E2A91-4C7D-4F2B-9E1A-5D8C0F7B3A24}_is1'; InstallerArgs='/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="startup"'; Url='https://github.com/NazmulGit/ClipFox/releases/latest' }
     @{ Key='tailscale';   Group='Apps'; Name='Tailscale';                 Kind='winget'; Id='Tailscale.Tailscale';              Url='https://tailscale.com/download/windows' }
     @{ Key='rdm';         Group='Apps'; Name='Remote Desktop Manager';    Kind='winget'; Id='Devolutions.RemoteDesktopManager'; Url='https://devolutions.net/remote-desktop-manager/home/download/' }
     @{ Key='brave';       Group='Apps'; Name='Brave Browser';             Kind='winget'; Id='Brave.Brave';                      Url='https://brave.com/download/' }
@@ -71,8 +72,23 @@ $Script:Catalog = @(
 )
 
 # ---------------------------------------------------------------- output / log
-$logDir = if (Test-Path 'D:\') { 'D:\tmp\new-pc-setup' } else { Join-Path $env:TEMP 'new-pc-setup' }
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+
+# D: counts only when it is a local fixed disk we can write to (not a USB stick / DVD / recovery partition).
+function Test-DataDrive {
+    try {
+        $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" -ErrorAction Stop
+        if (-not $d -or $d.DriveType -ne 3) { return $false }
+        $probe = 'D:\tmp\.new-pc-setup-probe'
+        New-Item -ItemType Directory -Force -Path 'D:\tmp' -ErrorAction Stop | Out-Null
+        Set-Content -Path $probe -Value 'x' -ErrorAction Stop; Remove-Item $probe -ErrorAction SilentlyContinue
+        return $true
+    } catch { return $false }
+}
+$Script:HasD = Test-DataDrive
+$logDir = if ($Script:HasD) { 'D:\tmp\new-pc-setup' } else { Join-Path $env:TEMP 'new-pc-setup' }
+try { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
+catch { $logDir = Join-Path $env:TEMP 'new-pc-setup'; New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
 $Script:Log = Join-Path $logDir ("setup-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
 function Write-Log([string]$msg) {
@@ -88,7 +104,8 @@ function ConvertFrom-Secure([Security.SecureString]$s) {
 }
 function Get-Pbkdf2([string]$pw, [byte[]]$salt, [int]$iter) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($pw)
-    $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($bytes, $salt, $iter, [Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($bytes, $salt, $iter, [Security.Cryptography.HashAlgorithmName]::SHA256) }
+    catch { throw 'This Windows is too old: .NET Framework 4.7.2+ is needed (Windows 10 1809 or newer). Update Windows, then run setup again.' }
     try { $kdf.GetBytes(32) } finally { $kdf.Dispose() }
 }
 function Test-SameBytes([byte[]]$a, [byte[]]$b) {
@@ -164,25 +181,49 @@ function Install-Winget {
         exit 1
     }
 }
-function Get-MiniTrayMonDir {
-    if (Test-Path 'D:\') { 'D:\Programs\MiniTrayMon' } else { Join-Path $env:LOCALAPPDATA 'Programs\MiniTrayMon' }
+function Get-AppDir([string]$name) {
+    if ($Script:HasD) { "D:\Programs\$name" } else { Join-Path $env:LOCALAPPDATA "Programs\$name" }
+}
+function Get-MiniTrayMonDir { Get-AppDir 'MiniTrayMon' }
+# Run a native exe without PS 5.1 turning its stderr into a terminating error (ErrorActionPreference=Stop).
+# Output lines go to the log; returns the exit code.
+function Invoke-Native([string]$exe, [string[]]$argList) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        & $exe @argList 2>&1 | ForEach-Object { Write-Log "  $exe> $_" }
+        return $LASTEXITCODE
+    } catch { Write-Log "  native error: $($_.Exception.Message)"; return -1 }
+    finally { $ErrorActionPreference = $old }
 }
 function Test-Installed($item) {
-    if ($item.Kind -eq 'github-zip') { return (Test-Path (Join-Path (Get-MiniTrayMonDir) $item.Exe)) }
-    if (-not (Test-Winget)) { return $false }
-    $null = & winget list --id $item.Id -e --accept-source-agreements --disable-interactivity 2>&1
-    return ($LASTEXITCODE -eq 0)
+    try {
+        if ($item.Kind -eq 'github-zip') { return (Test-Path (Join-Path (Get-MiniTrayMonDir) $item.Exe)) }
+        if ($item.Kind -eq 'github-installer') { return (Test-Path $item.UninstallKey) }
+        if (-not (Test-Winget)) { return $false }
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $null = & winget list --id $item.Id -e --accept-source-agreements --disable-interactivity 2>&1; return ($LASTEXITCODE -eq 0) }
+        finally { $ErrorActionPreference = $old }
+    } catch { return $false }
+}
+function Get-WinArch { if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }
+function Get-TextContent($resp) {
+    $c = $resp.Content
+    if ($c -is [byte[]]) { $c = [Text.Encoding]::ASCII.GetString($c) }
+    return ([string]$c).Trim([char]0xFEFF).Trim()
+}
+function Get-LatestRelease([string]$repo) {
+    Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'new-pc-setup' }
 }
 
 # winget exit codes treated as success
 $Script:OkCodes = @(0, 3010, -1978335189, -1978335135, -1978334963)   # ok, reboot-needed, no-upgrade, already-installed, installed-newer
 function Install-Item($item) {
     if ($item.Kind -eq 'github-zip') { return (Install-GithubZip $item) }
+    if ($item.Kind -eq 'github-installer') { return (Install-GithubInstaller $item) }
     $wgArgs = @('install', '--id', $item.Id, '-e', '--source', 'winget', '--silent',
               '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
     if ($DryRun) { Say ("[dry-run] winget {0}" -f ($wgArgs -join ' ')) DarkYellow; return 'dry-run' }
-    & winget @wgArgs 2>&1 | ForEach-Object { Write-Log "  winget> $_" }
-    $code = $LASTEXITCODE
+    $code = Invoke-Native 'winget' $wgArgs
     if ($Script:OkCodes -contains $code) { if ($code -eq 3010) { return 'ok (reboot)' } else { return 'ok' } }
     return ("FAILED (winget exit $code)")
 }
@@ -190,25 +231,27 @@ function Install-GithubZip($item) {
     $dir = Get-MiniTrayMonDir
     if ($DryRun) { Say "[dry-run] download latest $($item.Repo) release zip -> $dir, autostart on login" DarkYellow; return 'dry-run' }
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $rel = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$($item.Repo)/releases/latest" -Headers @{ 'User-Agent' = 'new-pc-setup' }
+        $rel = Get-LatestRelease $item.Repo
         $zipAsset = $rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
         if (-not $zipAsset) { return 'FAILED (no zip in latest release)' }
         $tmp = Join-Path $env:TEMP $zipAsset.name
         Invoke-WebRequest -UseBasicParsing -Uri $zipAsset.browser_download_url -OutFile $tmp
         $shaAsset = $rel.assets | Where-Object { $_.name -eq ($zipAsset.name + '.sha256') } | Select-Object -First 1
-        if ($shaAsset) {
-            $want = ((Invoke-WebRequest -UseBasicParsing -Uri $shaAsset.browser_download_url).Content -split '\s+')[0].Trim().ToLower()
-            $got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower()
-            if ($want -ne $got) { return "FAILED (sha256 mismatch)" }
-        }
+        if (-not $shaAsset) { return 'FAILED (release has no .sha256 - not installing an unverified file)' }
+        $want = @((Get-TextContent (Invoke-WebRequest -UseBasicParsing -Uri $shaAsset.browser_download_url)) -split '\s+' | Where-Object { $_ })[0].ToLower()
+        $got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower()
+        if ($want -ne $got) { return 'FAILED (sha256 mismatch)' }
         Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($item.Exe)) -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force
+        $stage = Join-Path $env:TEMP ('new-pc-setup-' + [IO.Path]::GetFileNameWithoutExtension($zipAsset.name))
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        Expand-Archive -Path $tmp -DestinationPath $stage -Force
+        $found = Get-ChildItem -Path $stage -Recurse -Filter $item.Exe | Select-Object -First 1
+        if (-not $found) { return "FAILED ($($item.Exe) not in zip)" }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        Expand-Archive -Path $tmp -DestinationPath $dir -Force
-        $exe = Get-ChildItem -Path $dir -Recurse -Filter $item.Exe | Select-Object -First 1
-        if (-not $exe) { return "FAILED ($($item.Exe) not in zip)" }
-        if ($exe.DirectoryName -ne $dir) { Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $dir -Recurse -Force; $exe = Get-Item (Join-Path $dir $item.Exe) }
+        Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination $dir -Recurse -Force
+        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+        $exe = Get-Item (Join-Path $dir $item.Exe)
         $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
         Set-ItemProperty -Path $runKey -Name 'MiniTrayMon' -Value ('"{0}"' -f $exe.FullName)
         $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'MiniTrayMon.lnk'
@@ -218,14 +261,47 @@ function Install-GithubZip($item) {
     } catch { return "FAILED ($($_.Exception.Message))" }
 }
 
+function Install-GithubInstaller($item) {
+    $arch = Get-WinArch
+    $suffix = $item.Asset.Replace('{arch}', $arch)
+    $dir = Get-AppDir $item.Dir
+    $iargs = "$($item.InstallerArgs) /DIR=`"$dir`""
+    if ($DryRun) { Say "[dry-run] download latest $($item.Repo) *$suffix, verify $($item.Sums), run: <setup> $iargs" DarkYellow; return 'dry-run' }
+    try {
+        $rel = Get-LatestRelease $item.Repo
+        $asset = $rel.assets | Where-Object { $_.name -like "*$suffix" } | Select-Object -First 1
+        if (-not $asset) { return "FAILED (no *$suffix in latest release)" }
+        $sums = $rel.assets | Where-Object { $_.name -eq $item.Sums } | Select-Object -First 1
+        if (-not $sums) { return "FAILED (release has no $($item.Sums) - not running an unverified installer)" }
+        $tmp = Join-Path $env:TEMP $asset.name
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $tmp
+        $want = $null
+        foreach ($line in ((Get-TextContent (Invoke-WebRequest -UseBasicParsing -Uri $sums.browser_download_url)) -split "`r?`n")) {
+            $p = @($line.Trim() -split '\s+')
+            if ($p.Count -ge 2 -and $p[-1].TrimStart('*') -eq $asset.name) { $want = $p[0].ToLower() }
+        }
+        if (-not $want) { return "FAILED ($($asset.name) not listed in $($item.Sums))" }
+        if ((Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower() -ne $want) { return 'FAILED (sha256 mismatch)' }
+        $proc = Start-Process -FilePath $tmp -ArgumentList $iargs -Wait -PassThru
+        if ($proc.ExitCode -ne 0) { return "FAILED (installer exit $($proc.ExitCode))" }
+        $exe = Join-Path $dir $item.Exe
+        if (Test-Path $exe) { Start-Process -FilePath $exe -WorkingDirectory $dir }
+        return "ok ($($rel.tag_name), $arch)"
+    } catch { return "FAILED ($($_.Exception.Message))" }
+}
+
 # ---------------------------------------------------------------- selection UI
 function Expand-Selection([string]$text, [int]$max) {
     $text = $text.Trim().ToLower()
     if ($text -in @('a', 'all', '*')) { return 1..$max }
     $out = New-Object System.Collections.Generic.List[int]
     foreach ($tok in ($text -split '[,\s]+' | Where-Object { $_ })) {
-        if ($tok -match '^(\d+)-(\d+)$') { $a = [int]$matches[1]; $b = [int]$matches[2]; if ($a -gt $b) { $t = $a; $a = $b; $b = $t }; $a..$b | ForEach-Object { $out.Add($_) } }
-        elseif ($tok -match '^\d+$') { $out.Add([int]$tok) }
+        if ($tok -match '^(\d{1,6})-(\d{1,6})$') {
+            $a = [int]$matches[1]; $b = [int]$matches[2]; if ($a -gt $b) { $t = $a; $a = $b; $b = $t }
+            $a = [Math]::Max(1, $a); $b = [Math]::Min($max, $b)
+            if ($a -le $b) { $a..$b | ForEach-Object { $out.Add($_) } }
+        }
+        elseif ($tok -match '^\d{1,6}$') { $out.Add([int]$tok) }
     }
     return @($out | Where-Object { $_ -ge 1 -and $_ -le $max } | Select-Object -Unique)
 }
@@ -247,14 +323,14 @@ function Read-Choice([string]$prompt, [string[]]$valid) {
 }
 function Select-Group {
     Write-Host ''
-    Write-Host '  1) PC Apps        (Drive, Claude, Codex, ChatGPT, Ditto, Lightshot, MiniTrayMon, Tailscale, RDM, Brave, Chrome)'
+    Write-Host '  1) PC Apps        (Drive, Claude, Codex, ChatGPT, Ditto, Lightshot, MiniTrayMon, ClipFox, Tailscale, RDM, Brave, Chrome)'
     Write-Host '  2) PC Essentials  (Git, Node.js, Python, uv, Bun, PowerShell 7, Terminal, VS Code, 7-Zip, rg, jq, ...)'
     Write-Host '  3) Both lists'
     Write-Host '  B) Back'
     switch (Read-Choice 'Group' @('1', '2', '3', 'b')) {
-        '1' { return @($Script:Catalog | Where-Object { $_.Group -eq 'Apps' }) }
-        '2' { return @($Script:Catalog | Where-Object { $_.Group -eq 'Essentials' }) }
-        '3' { return @($Script:Catalog) }
+        '1' { return ,@($Script:Catalog | Where-Object { $_.Group -eq 'Apps' }) }
+        '2' { return ,@($Script:Catalog | Where-Object { $_.Group -eq 'Essentials' }) }
+        '3' { return ,@($Script:Catalog) }
         'b' { return $null }
     }
 }
@@ -266,7 +342,7 @@ function Select-Items {
     Show-List $pool -WithStatus
     $idx = Expand-Selection (Read-Host 'Numbers') $pool.Count
     if (-not $idx -or $idx.Count -eq 0) { Say 'Nothing picked.' Yellow; return $null }
-    return @($idx | ForEach-Object { $pool[$_ - 1] })
+    return ,@($idx | ForEach-Object { $pool[$_ - 1] })
 }
 function Open-Manual {
     Head 'Manual mode - open official download pages in the browser'
@@ -286,9 +362,10 @@ function Show-Status {
 
 # ---------------------------------------------------------------- run
 function Invoke-Install($items) {
+    $items = @($items)
     Head ("Will install {0} item(s){1}" -f $items.Count, $(if ($DryRun) { '  [DRY RUN - nothing changes]' } else { '' }))
     $items | ForEach-Object { Write-Host "   - $($_.Name)" }
-    if (-not $Yes) { if ((Read-Choice 'Continue? (y/n)' @('y', 'n')) -ne 'y') { Say 'Cancelled.' Yellow; return } }
+    if (-not $Yes) { if ((Read-Choice 'Continue? (y/n)' @('y', 'n')) -ne 'y') { Say 'Cancelled.' Yellow; return 0 } }
     if (-not (Test-Winget)) { Install-Winget }
     $results = @()
     $n = 0
@@ -296,8 +373,10 @@ function Invoke-Install($items) {
         $n++
         Write-Host ''
         Say ("[{0}/{1}] {2}" -f $n, $items.Count, $it.Name) Cyan
-        if ((-not $DryRun) -and (Test-Installed $it)) { $r = 'skipped (already installed)' }
-        else { $r = Install-Item $it }
+        try {
+            if ((-not $DryRun) -and (Test-Installed $it)) { $r = 'skipped (already installed)' }
+            else { $r = Install-Item $it }
+        } catch { $r = "FAILED ($($_.Exception.Message))" }
         $color = if ($r -like 'FAILED*') { 'Red' } elseif ($r -like 'skipped*') { 'DarkGray' } else { 'Green' }
         Say "   -> $r" $color
         $results += [pscustomobject]@{ Item = $it.Name; Result = $r; Url = $it.Url }
@@ -314,6 +393,7 @@ function Invoke-Install($items) {
     if ($results | Where-Object { $_.Result -like '*reboot*' }) { Say 'Some installs need a reboot to finish.' Yellow }
     Say "Log: $Script:Log" DarkGray
     Say 'Open a NEW terminal so PATH changes (git, node, python, ...) are picked up.' Yellow
+    return $failed.Count
 }
 
 Write-Host ''
@@ -340,7 +420,7 @@ elseif ($Only) {
 elseif ($Apps -or $Essentials) {
     $picked = @($Script:Catalog | Where-Object { ($Apps -and $_.Group -eq 'Apps') -or ($Essentials -and $_.Group -eq 'Essentials') })
 }
-if ($picked) { Invoke-Install $picked; exit 0 }
+if ($picked) { $nFail = Invoke-Install $picked; if ($nFail -gt 0) { exit 3 } else { exit 0 } }
 
 # interactive menu
 while ($true) {
@@ -352,8 +432,8 @@ while ($true) {
     Write-Host '  5) Change password'
     Write-Host '  Q) Quit'
     switch (Read-Choice 'Choice' @('1', '2', '3', '4', '5', 'q')) {
-        '1' { Invoke-Install @($Script:Catalog) }
-        '2' { $sel = Select-Items; if ($sel) { Invoke-Install $sel } }
+        '1' { [void](Invoke-Install @($Script:Catalog)) }
+        '2' { $sel = Select-Items; if ($sel) { [void](Invoke-Install $sel) } }
         '3' { Open-Manual }
         '4' { Show-Status }
         '5' { [void](Set-NewPassword) }

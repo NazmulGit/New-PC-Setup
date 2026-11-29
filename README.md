@@ -14,7 +14,7 @@ items are skipped, every run is logged, and a summary table is printed at the en
 4. Pick from the menu. Accept the UAC prompts that some installers show.
 5. When it finishes, open a **new** terminal so `git`, `node`, `python`... are on PATH.
 
-From Git Bash / WSL: `./setup.sh` (same flags; it calls `setup.ps1`).
+From Git Bash / WSL: `./setup.sh` (same flags; it calls `setup.ps1`, via `winpty` in a Git Bash window).
 
 ## Menu
 
@@ -29,7 +29,7 @@ Q) Quit
 
 ## What it installs
 
-| PC Apps (12) | key | PC Essentials (15) | key |
+| PC Apps (13) | key | PC Essentials (15) | key |
 |---|---|---|---|
 | Google Drive | gdrive | Git (incl. Git Bash) | git |
 | Claude Desktop | claude | GitHub CLI | gh |
@@ -38,18 +38,24 @@ Q) Quit
 | ChatGPT Desktop | chatgpt | uv | uv |
 | Ditto Clipboard | ditto | Bun | bun |
 | Lightshot | lightshot | PowerShell 7 | pwsh |
-| MiniTrayMon (GitHub release, autostart) | minitraymon | Windows Terminal | terminal |
-| Tailscale | tailscale | VS Code | vscode |
-| Remote Desktop Manager (Devolutions) | rdm | VC++ Redist 2015+ x64 | vcredist |
-| Brave Browser | brave | 7-Zip | 7zip |
-| Google Chrome | chrome | ripgrep | ripgrep |
-| | | jq | jq |
+| MiniTrayMon (our app, GitHub release) | minitraymon | Windows Terminal | terminal |
+| ClipFox (our app, GitHub release) | clipfox | VS Code | vscode |
+| Tailscale | tailscale | VC++ Redist 2015+ x64 | vcredist |
+| Remote Desktop Manager (Devolutions) | rdm | 7-Zip | 7zip |
+| Brave Browser | brave | ripgrep | ripgrep |
+| Google Chrome | chrome | jq | jq |
 | | | Notepad++ | notepadpp |
 | | | Everything | everything |
 
-MiniTrayMon goes to `D:\Programs\MiniTrayMon` when a D: drive exists, otherwise
-`%LOCALAPPDATA%\Programs\MiniTrayMon`. The SHA-256 from the release is checked, a Start-menu
-shortcut and an HKCU `Run` autostart entry are added.
+Our own apps come from their latest public GitHub release, and the SHA-256 is always checked
+(a release without a checksum is refused):
+
+- **MiniTrayMon**: the zip is unpacked to `D:\Programs\MiniTrayMon`. The script adds a Start-menu shortcut and an HKCU `Run` autostart entry.
+- **ClipFox**: the `-win-x64-setup.exe` (or `-win-arm64-` on ARM PCs) runs silently into `D:\Programs\ClipFox` and starts with Windows.
+  The `SHA256SUMS-windows.txt` from the release is checked first.
+
+`D:\` is used only when it is a local fixed disk that the script can write to. Otherwise it uses
+`%LOCALAPPDATA%\Programs\...`, so a USB stick or DVD mounted as D: is never used.
 
 To add or remove an item, edit the `$Script:Catalog` list at the top of `setup.ps1`
 (winget IDs: `winget search <name>`).
@@ -65,6 +71,10 @@ To add or remove an item, edit the `$Script:Catalog` list at the top of `setup.p
 | `-Yes` | skip the y/n confirm |
 | `-List` | print the catalog (no password needed) |
 | `-SetPassword` | set / change the password |
+
+Exit codes: `0` ok, `1` wrong password, `2` unknown `-Only` key, `3` one or more items failed.
+
+Requires Windows 10 1809+ or Windows 11 (Windows PowerShell 5.1 is enough).
 
 ## Password
 

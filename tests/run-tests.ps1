@@ -29,14 +29,16 @@ Check 'Expand-Selection a'         ((@(Expand-Selection 'a' 4) -join ',') -eq '1
 Check 'Expand-Selection range rev' ((@(Expand-Selection '4-2' 9) -join ',') -eq '2,3,4')
 Check 'Expand-Selection clamps'    ((@(Expand-Selection '0, 2, 99, x' 5) -join ',') -eq '2')
 Check 'Expand-Selection dupes'     ((@(Expand-Selection '2 2 1-2' 5) -join ',') -eq '2,1')
-Check 'Test-Password right'        (Test-Password $Password)
+Check 'Expand-Selection huge range'  ((@(Expand-Selection '1-99999999999 3-999999' 5) -join ',') -eq '3,4,5')
+Check 'Get-TextContent byte[]'     ((Get-TextContent @{ Content = [Text.Encoding]::ASCII.GetBytes("abc123 *f.zip`n") }) -eq 'abc123 *f.zip')
+Check 'Test-Password right'      (Test-Password $Password)
 Check 'Test-Password wrong'        (-not (Test-Password ($Password + 'x')))
 Check 'Test-SameBytes len'         (-not (Test-SameBytes ([byte[]](1, 2)) ([byte[]](1, 2, 3))))
 
 # 3. catalog sanity
 $cat = Invoke-Expression ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$Script:Catalog' }, $true) | Select-Object -First 1).Right.Extent.Text
 $keys = @($cat | ForEach-Object { $_.Key })
-Check 'catalog has 12 apps'        (@($cat | Where-Object { $_.Group -eq 'Apps' }).Count -eq 12)
+Check 'catalog has 13 apps'        (@($cat | Where-Object { $_.Group -eq 'Apps' }).Count -eq 13)
 Check 'catalog keys unique'        (($keys | Select-Object -Unique).Count -eq $keys.Count)
 Check 'every item has Url'         (-not ($cat | Where-Object { -not $_.Url }))
 Check 'winget items have Id'       (-not ($cat | Where-Object { $_.Kind -eq 'winget' -and -not $_.Id }))
@@ -48,13 +50,17 @@ $r = Run @('-All', '-DryRun', '-Yes') ($Password + 'nope')
 Check 'wrong password -> exit 1'   ($r.Code -eq 1 -and $r.Out -match 'Wrong password')
 $r = Run @('-All', '-DryRun', '-Yes') $Password
 Check '-All dry-run exit 0'        ($r.Code -eq 0)
-Check '-All dry-run lists 27'      ($r.Out -match 'Will install 27 item')
+Check '-All dry-run lists 28'      ($r.Out -match 'Will install 28 item')
 Check '-All dry-run winget cmd'    ($r.Out -match 'winget install --id Git.Git -e')
 Check '-All dry-run minitraymon'   ($r.Out -match 'NazmulGit/MiniTrayMon')
 $r = Run @('-Only', 'git,brave', '-DryRun', '-Yes') $Password
 Check '-Only 2 items'              ($r.Code -eq 0 -and $r.Out -match 'Will install 2 item')
 $r = Run @('-Only', 'nosuch', '-DryRun', '-Yes') $Password
 Check '-Only unknown -> exit 2'    ($r.Code -eq 2)
+$r = Run @('-Only', 'git', '-DryRun', '-Yes') $Password
+Check '-Only 1 item counts 1 (no unroll)' ($r.Code -eq 0 -and $r.Out -match 'Will install 1 item' -and $r.Out -match '\[1/1\]')
+$r = Run @('-Only', 'clipfox', '-DryRun', '-Yes') $Password
+Check 'clipfox dry-run: arch asset + silent args' ($r.Code -eq 0 -and $r.Out -match 'NazmulGit/ClipFox \*-win-(x64|arm64)-setup\.exe' -and $r.Out -match '/VERYSILENT' -and $r.Out -match '/DIR=')
 $r = Run @('-Essentials', '-DryRun', '-Yes') $Password
 Check '-Essentials 15 items'       ($r.Out -match 'Will install 15 item')
 
