@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.1 - 2026-11-29
+
+- Fixed: the Git Bash one-liner failed to download (`curl: (23)`) when `MSYS_NO_PATHCONV=1` was set. The temp folder is now passed to curl as a `C:/...` path.
+
 ## v2.0.0 - 2026-11-29
 
 **Now for Windows, Linux, macOS and Docker**, with one terminal command per platform and the same password everywhere.

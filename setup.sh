@@ -16,7 +16,7 @@
 # Env:   NEWPC_SETUP_PASSWORD (non-interactive password), NEWPC_REF (git ref), NEWPC_BASE (base URL), NEWPC_TARGET
 set -uo pipefail
 
-NPS_VERSION="2.0.0"
+NPS_VERSION="2.0.1"
 REPO="NazmulGit/New-PC-Setup"
 
 # ============================================================ bootstrap (piped from curl)
@@ -45,6 +45,8 @@ if [ -z "$nps_dir" ] || [ ! -f "$nps_dir/password.hash" ]; then
   fi
   base="${NEWPC_BASE:-https://raw.githubusercontent.com/$REPO/$ref}"
   tmp="$(mktemp -d 2>/dev/null || echo "/tmp/new-pc-setup-$$")"; mkdir -p "$tmp"
+  # Git Bash: curl/powershell are native Windows programs - hand them C:/... paths (works with MSYS_NO_PATHCONV=1 too)
+  if command -v cygpath >/dev/null 2>&1; then tmp="$(cygpath -m "$tmp")"; fi
   echo "New PC Setup: fetching $ref ..."
   export NPS_TMP_RUN=1
   for f in setup.sh setup.ps1 password.hash; do

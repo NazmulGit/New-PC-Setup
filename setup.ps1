@@ -31,7 +31,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Script:Version = '2.0.0'
+$Script:Version = '2.0.1'
 $Script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Script:HashFile = Join-Path $Script:Root 'password.hash'
 $Script:Iterations = 200000
