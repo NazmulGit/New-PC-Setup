@@ -61,6 +61,8 @@ $r = Run @('-Only', 'git', '-DryRun', '-Yes') $Password
 Check '-Only 1 item counts 1 (no unroll)' ($r.Code -eq 0 -and $r.Out -match 'Will install 1 item' -and $r.Out -match '\[1/1\]')
 $r = Run @('-Only', 'clipfox', '-DryRun', '-Yes') $Password
 Check 'clipfox dry-run: arch asset + silent args' ($r.Code -eq 0 -and $r.Out -match 'NazmulGit/ClipFox \*-win-(x64|arm64)-setup\.exe' -and $r.Out -match '/VERYSILENT' -and $r.Out -match '/DIR=')
+$r = Run @('-Essentials', '-Only', 'clipfox,git', '-DryRun', '-Yes') $Password
+Check 'flags combine (union, no dupes)' ($r.Code -eq 0 -and $r.Out -match 'Will install 16 item')
 $r = Run @('-Essentials', '-DryRun', '-Yes') $Password
 Check '-Essentials 15 items'       ($r.Out -match 'Will install 15 item')
 

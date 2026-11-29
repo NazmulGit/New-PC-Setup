@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.0.0 - 2026-11-29
+
+**Now for Windows, Linux, macOS and Docker**, with one terminal command per platform and the same password everywhere.
+
+- New bash engine in `setup.sh`:
+  - Linux: apt, dnf, pacman, zypper, apk.
+  - macOS: Homebrew and casks. Homebrew is installed if missing.
+  - Docker containers: CLI items only, works without a terminal.
+  - Written for bash 3.2, so the stock macOS bash runs it.
+  - Same menu (ALL / SELECT / MANUAL / STATUS / password), the same flags (bash `--all` or PowerShell `-All` spelling), and the same `password.hash`.
+- Platform launchers `linux.sh`, `mac.sh` and `docker.sh`. `setup.sh` detects the platform itself, or takes `--target`.
+- macOS: ClipFox comes from its universal dmg (SHA-256 checked). Casks: Google Drive, Claude, Claude Code, Codex, ChatGPT, Tailscale, RDM, Brave, Chrome, VS Code, Docker Desktop. Build tools = Xcode Command Line Tools.
+- Linux: Claude Code, uv, Bun, Tailscale and Brave use their official installers. Node.js LTS comes from NodeSource on apt/dnf. VS Code comes from the signed Microsoft repo. Chrome comes from Google's .deb/.rpm. Docker uses get.docker.com. CopyQ and Flameshot replace Ditto and Lightshot.
+- `--list` shows what is available on this machine, and why the other items are not.
+- Flags now add up on both engines: `--essentials --only clipfox` installs the union.
+- When an installer exits non-zero but the app is installed, the result is "ok (installer warnings)", e.g. services that can't start in a container.
+- Installers never read your keystrokes: package managers get stdin from /dev/null.
+- Tests: `tests/docker-matrix.sh` covers real installs on ubuntu:24.04, debian:12-slim, fedora:41, archlinux and alpine:3.20, plus the macOS target under bash 3.2.
+
 ## v1.1.0 - 2026-11-29
 
 - The repo is now **public**, so any PC can use it. The password gate stays.

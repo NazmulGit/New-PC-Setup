@@ -31,7 +31,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Script:Version = '1.1.0'
+$Script:Version = '2.0.0'
 $Script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Script:HashFile = Join-Path $Script:Root 'password.hash'
 $Script:Iterations = 200000
@@ -409,18 +409,18 @@ if ($SetPassword) { if (Set-NewPassword) { exit 0 } else { exit 1 } }
 Unlock
 
 # non-interactive selections
-$picked = $null
-if ($All) { $picked = @($Script:Catalog) }
-elseif ($Only) {
+$picked = @()
+if ($All) { $picked += @($Script:Catalog) }
+if ($Apps) { $picked += @($Script:Catalog | Where-Object { $_.Group -eq 'Apps' }) }
+if ($Essentials) { $picked += @($Script:Catalog | Where-Object { $_.Group -eq 'Essentials' }) }
+if ($Only) {
     $keys = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
     $unknown = @($keys | Where-Object { $k = $_; -not ($Script:Catalog | Where-Object { $_.Key -eq $k }) })
     if ($unknown.Count) { Say "Unknown key(s): $($unknown -join ', ')  (see setup.cmd -List)" Red; exit 2 }
-    $picked = @($Script:Catalog | Where-Object { $keys -contains $_.Key })
+    $picked += @($Script:Catalog | Where-Object { $keys -contains $_.Key })
 }
-elseif ($Apps -or $Essentials) {
-    $picked = @($Script:Catalog | Where-Object { ($Apps -and $_.Group -eq 'Apps') -or ($Essentials -and $_.Group -eq 'Essentials') })
-}
-if ($picked) { $nFail = Invoke-Install $picked; if ($nFail -gt 0) { exit 3 } else { exit 0 } }
+$seen = @{}; $picked = @($picked | Where-Object { if ($seen.ContainsKey($_.Key)) { $false } else { $seen[$_.Key] = 1; $true } })   # union, keep order
+if ($picked.Count -gt 0) { $nFail = Invoke-Install $picked; if ($nFail -gt 0) { exit 3 } else { exit 0 } }
 
 # interactive menu
 while ($true) {
